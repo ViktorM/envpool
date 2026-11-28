@@ -195,6 +195,13 @@ a sampled pitch would have no playing field or could not fit its goal, or when
 the pitch would be more crowded than the default one is with eleven players per
 team, since reset places the players at random without overlap.
 
+``kickoff`` is another EnvPool addition, for BoxHead only and off by default.
+Upstream places the ball and every player uniformly at random on each reset and
+after each goal, which often leaves one team next to the ball in front of the
+other's goal. With ``kickoff=True`` every reset and respawn puts the ball on
+the centre spot and each team in its own half, 0.15 to 0.6 of the pitch
+half-length from the centre line, facing the ball.
+
 Reproducibility and assets
 --------------------------
 

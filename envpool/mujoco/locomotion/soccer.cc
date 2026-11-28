@@ -30,20 +30,38 @@ namespace mujoco_locomotion {
 void Simulation::InitializeSoccer() {
   for (int attempt = 0; attempt <= 100; ++attempt) {
     double* ball = data_->qpos + model_->jnt_qposadr[ball_joint_];
-    ball[0] =
-        random_.Uniform(-scene_.pitch_size[0] * .6, scene_.pitch_size[0] * .6);
-    ball[1] =
-        random_.Uniform(-scene_.pitch_size[1] * .6, scene_.pitch_size[1] * .6);
+    if (options_.kickoff) {
+      ball[0] = 0;
+      ball[1] = 0;
+    } else {
+      ball[0] = random_.Uniform(-scene_.pitch_size[0] * .6,
+                                scene_.pitch_size[0] * .6);
+      ball[1] = random_.Uniform(-scene_.pitch_size[1] * .6,
+                                scene_.pitch_size[1] * .6);
+    }
     ball[2] = .5;
     mju_zero(data_->qvel + model_->jnt_dofadr[ball_joint_], 6);
     for (int player = 0; player < players_; ++player) {
       const auto& walker = walkers_[player];
       ResetWalker(player);
-      const double x = random_.Uniform(-scene_.pitch_size[0] * .6,
-                                       scene_.pitch_size[0] * .6);
+      double x = random_.Uniform(-scene_.pitch_size[0] * .6,
+                                 scene_.pitch_size[0] * .6);
       const double y = random_.Uniform(-scene_.pitch_size[1] * .6,
                                        scene_.pitch_size[1] * .6);
-      const double rotation = random_.Uniform(-std::acos(-1), std::acos(-1));
+      double rotation = random_.Uniform(-std::acos(-1), std::acos(-1));
+      if (options_.kickoff) {
+        // Own half, 0.15 to 0.6 of the half length from the centre line: the
+        // home team defends the goal at -x. Same draws as the uniform spawn,
+        // remapped, so both teams' positions are identically distributed.
+        const double depth =
+            .15 + .45 * std::abs(x) / (scene_.pitch_size[0] * .6);
+        x = (player < options_.team_size ? -1 : 1) * depth *
+            scene_.pitch_size[0];
+        // Face the ball on the centre spot. BoxHead's steer hinge turns
+        // clockwise for positive values and its forward axis is a quarter turn
+        // from the hinge zero, hence the sign and the offset.
+        rotation = -std::atan2(-y, -x) - std::acos(-1) / 2;
+      }
       if (walker.freejoint >= 0) {
         double* qpos = data_->qpos + model_->jnt_qposadr[walker.freejoint];
         const double norm = std::sqrt(mju_dot(qpos + 3, qpos + 3, 4));

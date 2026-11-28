@@ -148,6 +148,14 @@ def check_reset_randomization(
             )
 
 
+def soccer_landmarks(
+    obs: dict[str, np.ndarray], info: dict, *keys: str
+) -> list[np.ndarray]:
+    """Return planar egocentric landmarks, one row per player, by match."""
+    order = np.argsort(info["players"]["env_id"], kind="stable")
+    return [obs[key][order].reshape(len(order), -1)[:, :2] for key in keys]
+
+
 def soccer_pitch(obs: dict[str, np.ndarray], info: dict) -> np.ndarray:
     """Measure each match's pitch from its first player's landmarks.
 
@@ -408,6 +416,79 @@ class LocomotionTest(parameterized.TestCase):
         for key in sorted(set(base_obs) - corners):
             np.testing.assert_array_equal(
                 wide_obs[key][wi], base_obs[key][bi], err_msg=key
+            )
+
+    def test_soccer_kickoff(self) -> None:
+        """Start every reset from a kick-off instead of a uniform spawn."""
+        kwargs = dict(num_envs=8, num_threads=2, seed=3, max_episode_steps=1)
+        env = make_gymnasium("DmcSoccerBoxhead-v1", kickoff=True, **kwargs)
+        obs, info = env.reset()
+        kickoffs = 0
+        depths = []
+        for _ in range(8):
+            # Only the first observation of an episode shows the spawn.
+            if np.all(info["elapsed_step"] == 0):
+                ball, own, other = soccer_landmarks(
+                    obs,
+                    info,
+                    "ball_ego_position",
+                    "team_goal_mid",
+                    "opponent_goal_mid",
+                )
+                # The ball is on the centre spot, halfway between the goals.
+                np.testing.assert_allclose(ball, (own + other) / 2, atol=1e-6)
+                # Each player stands in its own half, 0.15 to 0.6 of the pitch
+                # half-length from the centre line.
+                along = other - own
+                along /= np.linalg.norm(along, axis=1, keepdims=True)
+                half_length = np.repeat(soccer_pitch(obs, info)[:, 0], 4)
+                depth = np.sum(ball * along, axis=1) / half_length
+                self.assertTrue(np.all(depth >= 0.15 - 1e-9), depth)
+                self.assertTrue(np.all(depth <= 0.6 + 1e-9), depth)
+                depths.append(depth)
+                # BoxHead faces the ball: it lies straight ahead, on ego x.
+                self.assertTrue(np.all(ball[:, 0] > 0))
+                np.testing.assert_allclose(ball[:, 1], 0, atol=1e-6)
+                kickoffs += 1
+            obs, _, _, _, info = env.step(
+                np.zeros((32, 3)), env_id=info["env_id"]
+            )
+        env.close()
+        self.assertGreaterEqual(kickoffs, 3)
+        # Positions within the half still vary from player to player.
+        self.assertGreater(np.ptp(np.concatenate(depths)), 0.3)
+
+    def test_soccer_kickoff_default(self) -> None:
+        """Keep the uniform spawn unless kickoff is set."""
+        kwargs = dict(num_envs=8, num_threads=2, seed=3)
+        env = make_gymnasium("DmcSoccerBoxhead-v1", **kwargs)
+        base_obs, base_info = env.reset()
+        env.close()
+        env = make_gymnasium("DmcSoccerBoxhead-v1", kickoff=False, **kwargs)
+        off_obs, off_info = env.reset()
+        env.close()
+        bi = np.argsort(base_info["players"]["env_id"], kind="stable")
+        oi = np.argsort(off_info["players"]["env_id"], kind="stable")
+        for key in sorted(base_obs):
+            np.testing.assert_array_equal(
+                off_obs[key][oi], base_obs[key][bi], err_msg=key
+            )
+        ball, own, other = soccer_landmarks(
+            base_obs,
+            base_info,
+            "ball_ego_position",
+            "team_goal_mid",
+            "opponent_goal_mid",
+        )
+        off_centre = np.linalg.norm(ball - (own + other) / 2, axis=1)
+        self.assertGreater(off_centre.max(), 5.0)
+
+    @parameterized.parameters("soccer_ant", "soccer_humanoid")
+    def test_soccer_kickoff_boxhead_only(self, task: str) -> None:
+        """Reject kickoff for walkers whose spawn heading is not derived."""
+        with self.assertRaisesRegex(ValueError, "BoxHead"):
+            make_gymnasium(
+                f"dm_control/locomotion/{task}", num_envs=1, kickoff=True
             )
 
     @parameterized.named_parameters(

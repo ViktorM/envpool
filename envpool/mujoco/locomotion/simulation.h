@@ -65,6 +65,9 @@ struct Options {
   // width on top of it; 1 and 1 give the pinned arena.
   double pitch_scale{1.0};
   double goal_scale{1.0};
+  // Soccer only. Every reset and respawn is a kick-off: the ball on the centre
+  // spot and each team in its own half, facing the ball. BoxHead only.
+  bool kickoff{false};
 };
 
 class Simulation {
